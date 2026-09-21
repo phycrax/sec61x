@@ -1,0 +1,15 @@
+[package]
+name = "sec6xx-r6"
+version = "0.1.0"
+edition = "2024"
+description = "Async driver for Sanhua SEC6xx R6 controllers"
+repository = "https://github.com/phycrax/sec6xx-r6"
+license = "MIT OR Apache-2.0"
+categories = ["embedded", "no-std", "asynchronous"]
+keywords = ["eev", "driver", "hvac", "sanhua"]
+
+[features]
+defmt = ["dep:defmt"]
+
+[dependencies]
+defmt               = { version = "1.1", optional = true }
