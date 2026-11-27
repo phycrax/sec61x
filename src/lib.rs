@@ -6,6 +6,8 @@
 #![no_std]
 #![warn(missing_docs)]
 
+mod controller;
 mod error;
 
+pub use controller::Controller;
 pub use error::Error;
