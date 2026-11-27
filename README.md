@@ -1,8 +1,8 @@
-# sec6xx-r6
+# sec61x
 
 ## License
 
-sec6xx-r6 is licensed under either of
+sec61x is licensed under either of
 
 - Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or
   <http://www.apache.org/licenses/LICENSE-2.0>)

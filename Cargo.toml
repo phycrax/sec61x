@@ -1,9 +1,9 @@
 [package]
-name = "sec6xx-r6"
+name = "sec61x"
 version = "0.1.0"
 edition = "2024"
-description = "Async driver for Sanhua SEC6xx R6 controllers"
-repository = "https://github.com/phycrax/sec6xx-r6"
+description = "Async driver for Sanhua SEC61x controllers"
+repository = "https://github.com/phycrax/sec61x"
 license = "MIT OR Apache-2.0"
 categories = ["embedded", "no-std", "asynchronous"]
 keywords = ["eev", "driver", "hvac", "sanhua"]
