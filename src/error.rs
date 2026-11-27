@@ -1,6 +1,7 @@
 //! Error types.
 
 use embedded_io_async::ReadExactError;
+use rmodbus::ErrorKind;
 
 /// Error type for controller operations.
 ///
@@ -16,6 +17,14 @@ pub enum Error<TX, RX> {
     UnexpectedEof,
     /// The response does not fit the receive buffer.
     Overflow,
+    /// Malformed or corrupt response, or an exception reported by the controller.
+    Modbus(ErrorKind),
+}
+
+impl<TX, RX> From<ErrorKind> for Error<TX, RX> {
+    fn from(e: ErrorKind) -> Self {
+        Self::Modbus(e)
+    }
 }
 
 impl<TX, RX> From<ReadExactError<RX>> for Error<TX, RX> {

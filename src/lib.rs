@@ -11,3 +11,4 @@ mod error;
 
 pub use controller::Controller;
 pub use error::Error;
+pub use rmodbus::ErrorKind;
