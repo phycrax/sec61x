@@ -16,4 +16,4 @@ mod status;
 pub use controller::{Controller, MAX_READ, MAX_WRITE};
 pub use error::Error;
 pub use rmodbus::ErrorKind;
-pub use status::Status;
+pub use status::{Alarms, Status};
