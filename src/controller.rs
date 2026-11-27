@@ -10,6 +10,9 @@ use crate::Error;
 /// Most registers the controller returns in one read.
 pub const MAX_READ: usize = 32;
 
+/// Most registers the controller accepts in one write.
+pub const MAX_WRITE: usize = 100;
+
 /// SEC61x superheat controller.
 pub struct Controller<TX, RX> {
     tx: TX,
@@ -96,6 +99,38 @@ impl<TX: Write, RX: Read + ReadReady> Controller<TX, RX> {
         }
 
         Ok(())
+    }
+
+    /// Write `value` to holding register `reg`.
+    pub async fn write_holding(&mut self, reg: u16, value: u16) -> Result<(), Error<TX::Error, RX::Error>> {
+        let mut mreq = ModbusRequest::new(self.id, ModbusProto::Rtu);
+        let mut req: Vec<u8, 8> = Vec::new();
+        mreq.generate_set_holding(reg, value, &mut req)?;
+
+        self.write(&mreq, &req).await
+    }
+
+    /// Write `values` to consecutive holding registers, starting at `reg`.
+    ///
+    /// At most [`MAX_WRITE`] registers can be written at once.
+    pub async fn write_holdings(&mut self, reg: u16, values: &[u16]) -> Result<(), Error<TX::Error, RX::Error>> {
+        if values.len() > MAX_WRITE {
+            return Err(ErrorKind::OOB.into());
+        }
+
+        let mut mreq = ModbusRequest::new(self.id, ModbusProto::Rtu);
+        let mut req: Vec<u8, { 9 + 2 * MAX_WRITE }> = Vec::new();
+        mreq.generate_set_holdings_bulk(reg, values, &mut req)?;
+
+        self.write(&mreq, &req).await
+    }
+
+    /// Send a write request and check that it was acknowledged.
+    async fn write(&mut self, mreq: &ModbusRequest, req: &[u8]) -> Result<(), Error<TX::Error, RX::Error>> {
+        let mut buf = [0u8; 8];
+        let resp = self.transfer(req, &mut buf, frame_len).await?;
+
+        Ok(mreq.parse_ok(resp)?)
     }
 }
 
@@ -322,6 +357,52 @@ mod tests {
         let mut ctl = controller(&[], &REPLY);
 
         let err = block_on(ctl.read_holdings(0x6E, &mut [0; MAX_READ + 1])).unwrap_err();
+
+        assert_eq!(err, Error::Modbus(ErrorKind::OOB));
+        let (tx, _) = ctl.release();
+        assert_eq!(tx.len, 0);
+    }
+
+    #[test]
+    fn writes_holding_register() {
+        let frame = [0x01, 0x06, 0x00, 0x48, 0x00, 0x01, 0xC8, 0x1C];
+        let mut ctl = controller(&[], &frame);
+
+        block_on(ctl.write_holding(0x48, 0x0001)).unwrap();
+
+        let (tx, _) = ctl.release();
+        assert_eq!(tx.buf[..tx.len], frame);
+    }
+
+    #[test]
+    fn writes_holding_registers() {
+        let request = [
+            0x01, 0x10, 0x00, 0x48, 0x00, 0x03, 0x06, 0x00, 0x01, 0x00, 0x02, 0x00, 0x03, 0xB9, 0xBF,
+        ];
+        let reply = [0x01, 0x10, 0x00, 0x48, 0x00, 0x03, 0x00, 0x1E];
+        let mut ctl = controller(&[], &reply);
+
+        block_on(ctl.write_holdings(0x48, &[1, 2, 3])).unwrap();
+
+        let (tx, _) = ctl.release();
+        assert_eq!(tx.buf[..tx.len], request);
+    }
+
+    #[test]
+    fn reports_write_exception() {
+        let reply = [0x01, 0x86, 0x03, 0x02, 0x61];
+        let mut ctl = controller(&[], &reply);
+
+        let err = block_on(ctl.write_holding(0x48, 0xFFFF)).unwrap_err();
+
+        assert_eq!(err, Error::Modbus(ErrorKind::IllegalDataValue));
+    }
+
+    #[test]
+    fn rejects_oversized_write() {
+        let mut ctl = controller(&[], &[]);
+
+        let err = block_on(ctl.write_holdings(0x48, &[0; MAX_WRITE + 1])).unwrap_err();
 
         assert_eq!(err, Error::Modbus(ErrorKind::OOB));
         let (tx, _) = ctl.release();
