@@ -8,6 +8,8 @@
 
 mod controller;
 mod error;
+#[cfg(test)]
+mod mock;
 
 pub use controller::{Controller, MAX_READ, MAX_WRITE};
 pub use error::Error;

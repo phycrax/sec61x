@@ -155,83 +155,8 @@ fn frame_len(frame: &[u8]) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use core::convert::Infallible;
-    use core::pin::pin;
-    use core::task::{Context, Poll, Waker};
-
-    use embedded_io_async::ErrorType;
-
     use super::*;
-
-    /// Records the bytes written to it.
-    #[derive(Default)]
-    struct Tx {
-        buf: [u8; 32],
-        len: usize,
-        flushed: bool,
-    }
-
-    impl ErrorType for Tx {
-        type Error = Infallible;
-    }
-
-    impl Write for Tx {
-        async fn write(&mut self, buf: &[u8]) -> Result<usize, Infallible> {
-            self.buf[self.len..self.len + buf.len()].copy_from_slice(buf);
-            self.len += buf.len();
-            self.flushed = false;
-            Ok(buf.len())
-        }
-
-        async fn flush(&mut self) -> Result<(), Infallible> {
-            self.flushed = true;
-            Ok(())
-        }
-    }
-
-    /// Holds `stale` bytes as already buffered, then yields `reply` as if it
-    /// arrived after the request, a few bytes per read.
-    struct Rx<'a> {
-        stale: &'a [u8],
-        reply: &'a [u8],
-    }
-
-    impl ErrorType for Rx<'_> {
-        type Error = Infallible;
-    }
-
-    impl ReadReady for Rx<'_> {
-        fn read_ready(&mut self) -> Result<bool, Infallible> {
-            Ok(!self.stale.is_empty())
-        }
-    }
-
-    impl Read for Rx<'_> {
-        async fn read(&mut self, buf: &mut [u8]) -> Result<usize, Infallible> {
-            let src = if self.stale.is_empty() {
-                &mut self.reply
-            } else {
-                &mut self.stale
-            };
-            let n = buf.len().min(src.len()).min(2);
-            buf[..n].copy_from_slice(&src[..n]);
-            *src = &src[n..];
-            Ok(n)
-        }
-    }
-
-    fn controller<'a>(stale: &'a [u8], reply: &'a [u8]) -> Controller<Tx, Rx<'a>> {
-        Controller::new(Tx::default(), Rx { stale, reply }, 1)
-    }
-
-    /// Mocks never block, so a single poll completes the future.
-    fn block_on<F: Future>(fut: F) -> F::Output {
-        let mut cx = Context::from_waker(Waker::noop());
-        match pin!(fut).poll(&mut cx) {
-            Poll::Ready(out) => out,
-            Poll::Pending => panic!("mock serial blocked"),
-        }
-    }
+    use crate::mock::{block_on, controller};
 
     /// 3-byte header whose last byte is the payload length, then a 2-byte trailer.
     fn frame_len(frame: &[u8]) -> usize {
