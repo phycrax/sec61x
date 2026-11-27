@@ -2,14 +2,15 @@
 name = "sec61x"
 version = "0.1.0"
 edition = "2024"
-description = "Async driver for Sanhua SEC61x controllers"
+description = "Async Modbus RTU driver for Sanhua SEC61x superheat controllers"
 repository = "https://github.com/phycrax/sec61x"
 license = "MIT OR Apache-2.0"
 categories = ["embedded", "no-std", "asynchronous"]
-keywords = ["eev", "driver", "hvac", "sanhua"]
+keywords = ["eev", "driver", "hvac", "sanhua", "modbus"]
 
 [features]
 defmt = ["dep:defmt"]
 
 [dependencies]
+embedded-io-async   = { version = "0.7" }
 defmt               = { version = "1.1", optional = true }

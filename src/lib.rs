@@ -1,3 +1,7 @@
-//! TODO
+//! Async driver for Sanhua SEC61x superheat controllers.
+//!
+//! The controller is a Modbus RTU slave on a half-duplex RS485 bus. The driver
+//! talks to it over separate TX and RX halves of an [`embedded_io_async`]
+//! serial interface.
 #![no_std]
-// #![warn(missing_docs)]
+#![warn(missing_docs)]

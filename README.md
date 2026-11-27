@@ -1,5 +1,7 @@
 # sec61x
 
+Async `no_std` Modbus RTU driver for Sanhua SEC61x superheat controllers.
+
 ## License
 
 sec61x is licensed under either of
