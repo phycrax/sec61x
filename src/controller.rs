@@ -74,6 +74,14 @@ impl<TX: Write, RX: Read + ReadReady> Controller<TX, RX> {
         Ok(&response[..len])
     }
 
+    /// Read holding register `reg`.
+    pub async fn read_holding(&mut self, reg: u16) -> Result<u16, Error<TX::Error, RX::Error>> {
+        let mut value = [0];
+        self.read_holdings(reg, &mut value).await?;
+
+        Ok(value[0])
+    }
+
     /// Read consecutive holding registers, starting at `reg`, into `values`.
     ///
     /// At most [`MAX_READ`] registers can be read at once.
@@ -319,6 +327,19 @@ mod tests {
         assert_eq!(values, [0x0032, 0x012C]);
         let (tx, _) = ctl.release();
         assert_eq!(tx.buf[..tx.len], REQUEST);
+    }
+
+    #[test]
+    fn reads_holding_register() {
+        let request = [0x01, 0x03, 0x00, 0x6E, 0x00, 0x01, 0xE5, 0xD7];
+        let reply = [0x01, 0x03, 0x02, 0x00, 0x32, 0x39, 0x91];
+        let mut ctl = controller(&[], &reply);
+
+        let value = block_on(ctl.read_holding(0x6E)).unwrap();
+
+        assert_eq!(value, 0x0032);
+        let (tx, _) = ctl.release();
+        assert_eq!(tx.buf[..tx.len], request);
     }
 
     #[test]
