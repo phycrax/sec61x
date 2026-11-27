@@ -5,3 +5,7 @@
 //! serial interface.
 #![no_std]
 #![warn(missing_docs)]
+
+mod error;
+
+pub use error::Error;
