@@ -14,6 +14,9 @@ const fn holding(addr: u16) -> u16 {
     addr - 40001
 }
 
+const FORCED_OPENING: u16 = holding(40073);
+const RESET: u16 = holding(40099);
+const RUN: u16 = holding(40101);
 const OPERATION_STATUS: u16 = holding(40102);
 const ALARM_STATUS: u16 = holding(40110);
 const SUPERHEAT: u16 = holding(40111);
@@ -57,6 +60,28 @@ impl<TX: Write, RX: Read + ReadReady> Controller<TX, RX> {
     pub async fn read_opening(&mut self) -> Result<u16, Error<TX::Error, RX::Error>> {
         self.read_holding(OPENING).await
     }
+
+    /// Run or stop the controller.
+    ///
+    /// Takes effect when the run/stop method (register 40077) is set to
+    /// communication.
+    pub async fn set_run(&mut self, run: bool) -> Result<(), Error<TX::Error, RX::Error>> {
+        self.write_holding(RUN, run.into()).await
+    }
+
+    /// Turn the reset command on or off.
+    pub async fn set_reset(&mut self, on: bool) -> Result<(), Error<TX::Error, RX::Error>> {
+        self.write_holding(RESET, on.into()).await
+    }
+
+    /// Force the EEV opening, in 0.1 %, or stop forcing it with `None`.
+    ///
+    /// Applies in the automatic superheat and temperature control modes, not
+    /// in drive mode.
+    pub async fn set_forced_opening(&mut self, opening: Option<u16>) -> Result<(), Error<TX::Error, RX::Error>> {
+        let off = (-1i16).cast_unsigned();
+        self.write_holding(FORCED_OPENING, opening.unwrap_or(off)).await
+    }
 }
 
 #[cfg(test)]
@@ -76,6 +101,21 @@ mod tests {
         let [hi, lo] = reg.to_be_bytes();
         let (tx, _) = ctl.release();
         assert_eq!(tx.buf[..tx.len], with_crc(&[0x01, 0x03, hi, lo, 0x00, 0x01])[..]);
+        out
+    }
+
+    /// Run `op` against a controller that acknowledges a write of `value` to
+    /// wire address `reg`, and check that it wrote exactly that.
+    fn write<T>(reg: u16, value: u16, op: impl AsyncFnOnce(&mut Controller<Tx, Rx<'_>>) -> T) -> T {
+        let [rh, rl] = reg.to_be_bytes();
+        let [vh, vl] = value.to_be_bytes();
+        let frame = with_crc(&[0x01, 0x06, rh, rl, vh, vl]);
+        let mut ctl = controller(&[], &frame);
+
+        let out = block_on(op(&mut ctl));
+
+        let (tx, _) = ctl.release();
+        assert_eq!(tx.buf[..tx.len], frame[..]);
         out
     }
 
@@ -101,5 +141,18 @@ mod tests {
         assert_eq!(read(0x70, 0x0023, async |c| c.read_pressure().await), Ok(35));
         assert_eq!(read(0x71, 0x0064, async |c| c.read_temperature().await), Ok(100));
         assert_eq!(read(0x73, 0x03E8, async |c| c.read_opening().await), Ok(1000));
+    }
+
+    #[test]
+    fn writes_commands() {
+        assert_eq!(write(0x64, 1, async |c| c.set_run(true).await), Ok(()));
+        assert_eq!(write(0x64, 0, async |c| c.set_run(false).await), Ok(()));
+        assert_eq!(write(0x62, 1, async |c| c.set_reset(true).await), Ok(()));
+        assert_eq!(write(0x62, 0, async |c| c.set_reset(false).await), Ok(()));
+        assert_eq!(
+            write(0x48, 500, async |c| c.set_forced_opening(Some(500)).await),
+            Ok(())
+        );
+        assert_eq!(write(0x48, 0xFFFF, async |c| c.set_forced_opening(None).await), Ok(()));
     }
 }
