@@ -1,19 +1,29 @@
 //! Frame exchange with the controller over the serial halves.
 
 use embedded_io_async::{Read, ReadReady, Write};
+use heapless::Vec;
+use rmodbus::client::ModbusRequest;
+use rmodbus::{ErrorKind, ModbusProto, guess_response_frame_len};
 
 use crate::Error;
+
+/// Most registers the controller returns in one read.
+pub const MAX_READ: usize = 32;
 
 /// SEC61x superheat controller.
 pub struct Controller<TX, RX> {
     tx: TX,
     rx: RX,
+    id: u8,
 }
 
 impl<TX: Write, RX: Read + ReadReady> Controller<TX, RX> {
-    /// Create a controller from separate halves of the serial interface.
-    pub const fn new(tx: TX, rx: RX) -> Self {
-        Self { tx, rx }
+    /// Create a controller from separate halves of the serial interface,
+    /// addressing Modbus ID `id`.
+    ///
+    /// The controller answers to its configured ID (register 40078) and to 255.
+    pub const fn new(tx: TX, rx: RX, id: u8) -> Self {
+        Self { tx, rx, id }
     }
 
     /// Give back the serial halves.
@@ -60,6 +70,44 @@ impl<TX: Write, RX: Read + ReadReady> Controller<TX, RX> {
 
         Ok(&response[..len])
     }
+
+    /// Read consecutive holding registers, starting at `reg`, into `values`.
+    ///
+    /// At most [`MAX_READ`] registers can be read at once.
+    pub async fn read_holdings(&mut self, reg: u16, values: &mut [u16]) -> Result<(), Error<TX::Error, RX::Error>> {
+        if values.len() > MAX_READ {
+            return Err(ErrorKind::OOB.into());
+        }
+
+        let mut mreq = ModbusRequest::new(self.id, ModbusProto::Rtu);
+        let mut req: Vec<u8, 8> = Vec::new();
+        mreq.generate_get_holdings(reg, values.len() as u16, &mut req)?;
+
+        let mut buf = [0u8; 5 + 2 * MAX_READ];
+        let resp = self.transfer(&req, &mut buf, frame_len).await?;
+
+        let data = mreq.parse_slice(resp)?;
+        if data.len() != 2 * values.len() {
+            return Err(ErrorKind::FrameBroken.into());
+        }
+        let (words, _) = data.as_chunks::<2>();
+        for (value, word) in values.iter_mut().zip(words) {
+            *value = u16::from_be_bytes(*word);
+        }
+
+        Ok(())
+    }
+}
+
+/// Length of the response frame, as far as the first bytes tell.
+///
+/// The first 3 bytes are enough to know the rest. Unknown function codes end
+/// the read, and the response is then rejected as malformed.
+fn frame_len(frame: &[u8]) -> usize {
+    if frame.len() < 3 {
+        return 3;
+    }
+    guess_response_frame_len(frame, ModbusProto::Rtu).map_or(frame.len(), usize::from)
 }
 
 #[cfg(test)]
@@ -130,7 +178,7 @@ mod tests {
     }
 
     fn controller<'a>(stale: &'a [u8], reply: &'a [u8]) -> Controller<Tx, Rx<'a>> {
-        Controller::new(Tx::default(), Rx { stale, reply })
+        Controller::new(Tx::default(), Rx { stale, reply }, 1)
     }
 
     /// Mocks never block, so a single poll completes the future.
@@ -224,5 +272,59 @@ mod tests {
         let err = block_on(ctl.transfer(&REQUEST, &mut buf, frame_len)).unwrap_err();
 
         assert_eq!(err, Error::Overflow);
+    }
+
+    #[test]
+    fn reads_holding_registers() {
+        let mut ctl = controller(&[], &REPLY);
+        let mut values = [0u16; 2];
+
+        block_on(ctl.read_holdings(0x6E, &mut values)).unwrap();
+
+        assert_eq!(values, [0x0032, 0x012C]);
+        let (tx, _) = ctl.release();
+        assert_eq!(tx.buf[..tx.len], REQUEST);
+    }
+
+    #[test]
+    fn reports_exception() {
+        let reply = [0x01, 0x83, 0x02, 0xC0, 0xF1];
+        let mut ctl = controller(&[], &reply);
+
+        let err = block_on(ctl.read_holdings(0x6E, &mut [0; 2])).unwrap_err();
+
+        assert_eq!(err, Error::Modbus(ErrorKind::IllegalDataAddress));
+    }
+
+    #[test]
+    fn rejects_corrupt_response() {
+        let mut reply = REPLY;
+        reply[4] ^= 0x01;
+        let mut ctl = controller(&[], &reply);
+
+        let err = block_on(ctl.read_holdings(0x6E, &mut [0; 2])).unwrap_err();
+
+        assert_eq!(err, Error::Modbus(ErrorKind::FrameCRCError));
+    }
+
+    #[test]
+    fn rejects_wrong_register_count() {
+        let reply = [0x01, 0x03, 0x00, 0x20, 0xF0];
+        let mut ctl = controller(&[], &reply);
+
+        let err = block_on(ctl.read_holdings(0x6E, &mut [0; 2])).unwrap_err();
+
+        assert_eq!(err, Error::Modbus(ErrorKind::FrameBroken));
+    }
+
+    #[test]
+    fn rejects_oversized_read() {
+        let mut ctl = controller(&[], &REPLY);
+
+        let err = block_on(ctl.read_holdings(0x6E, &mut [0; MAX_READ + 1])).unwrap_err();
+
+        assert_eq!(err, Error::Modbus(ErrorKind::OOB));
+        let (tx, _) = ctl.release();
+        assert_eq!(tx.len, 0);
     }
 }

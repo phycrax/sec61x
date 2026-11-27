@@ -9,6 +9,6 @@
 mod controller;
 mod error;
 
-pub use controller::Controller;
+pub use controller::{Controller, MAX_READ};
 pub use error::Error;
 pub use rmodbus::ErrorKind;
