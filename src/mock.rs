@@ -5,6 +5,7 @@ use core::pin::pin;
 use core::task::{Context, Poll, Waker};
 
 use embedded_io_async::{ErrorType, Read, ReadReady, Write};
+use heapless::Vec;
 
 use crate::Controller;
 
@@ -68,6 +69,21 @@ impl Read for Rx<'_> {
 /// Controller at ID 1 on mock halves.
 pub(crate) fn controller<'a>(stale: &'a [u8], reply: &'a [u8]) -> Controller<Tx, Rx<'a>> {
     Controller::new(Tx::default(), Rx { stale, reply }, 1)
+}
+
+/// `bytes` followed by their Modbus CRC.
+pub(crate) fn with_crc(bytes: &[u8]) -> Vec<u8, 32> {
+    let mut crc: u16 = 0xFFFF;
+    for b in bytes {
+        crc ^= u16::from(*b);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xA001 } else { crc >> 1 };
+        }
+    }
+
+    let mut frame = Vec::from_slice(bytes).unwrap();
+    frame.extend_from_slice(&crc.to_le_bytes()).unwrap();
+    frame
 }
 
 /// Mocks never block, so a single poll completes the future.
