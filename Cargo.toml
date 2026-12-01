@@ -2,10 +2,11 @@
 name = "sec61x"
 version = "0.1.0"
 edition = "2024"
-description = "Async Modbus RTU driver for Sanhua SEC61x superheat controllers"
+rust-version = "1.88"
+description = "Async no_std Modbus RTU driver for Sanhua SEC61x superheat controllers"
 repository = "https://github.com/phycrax/sec61x"
 license = "MIT OR Apache-2.0"
-categories = ["embedded", "no-std", "asynchronous"]
+categories = ["embedded", "no-std", "asynchronous", "hardware-support"]
 keywords = ["eev", "driver", "hvac", "sanhua", "modbus"]
 
 [features]
