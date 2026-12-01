@@ -1,4 +1,4 @@
-//! Status words reported by the controller.
+//! Status words and measurements reported by the controller.
 
 /// Whether bit `n` of `bits` is set.
 const fn bit(bits: u16, n: u8) -> bool {
@@ -77,6 +77,40 @@ impl Alarms {
             freezing: bit(bits, 10),
         })
     }
+
+    /// Encode as the alarm status register's bits.
+    pub const fn bits(&self) -> u16 {
+        self.pressure_sensor_open as u16
+            | (self.pressure_sensor_short as u16) << 1
+            | (self.temperature_sensor_open as u16) << 2
+            | (self.temperature_sensor_short as u16) << 3
+            | (self.high_pressure as u16) << 6
+            | (self.low_pressure as u16) << 7
+            | (self.high_superheat as u16) << 8
+            | (self.low_superheat as u16) << 9
+            | (self.freezing as u16) << 10
+    }
+}
+
+/// Present measurements and alarms.
+///
+/// Measurements come in the units the controller is set to display, metric or
+/// imperial.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct Measurements {
+    /// Active alarms, or `None` if there are none.
+    pub alarms: Option<Alarms>,
+    /// Superheat, in 0.1 K (0.1 °F).
+    pub superheat: i16,
+    /// Saturation temperature, in 0.1 °C (0.1 °F).
+    pub saturation_temperature: i16,
+    /// Evaporator outlet pressure, in 0.1 bar (0.1 psi) gauge.
+    pub pressure: i16,
+    /// Evaporator outlet temperature, in 0.1 °C (0.1 °F).
+    pub temperature: i16,
+    /// EEV opening, in 0.1 %.
+    pub opening: u16,
 }
 
 #[cfg(test)]
@@ -113,6 +147,17 @@ mod tests {
             let mut expected = NO_ALARMS;
             *field(&mut expected) = true;
             assert_eq!(Alarms::from_bits(1 << n), Some(expected), "bit {n}");
+        }
+    }
+
+    #[test]
+    fn encodes_alarm_bits() {
+        let bits = Alarms::MASK;
+        assert_eq!(Alarms::from_bits(bits).map(|a| a.bits()), Some(bits));
+        for n in 0..16 {
+            let bits = 1 << n;
+            let expected = (bits & Alarms::MASK != 0).then_some(bits);
+            assert_eq!(Alarms::from_bits(bits).map(|a| a.bits()), expected, "bit {n}");
         }
     }
 

@@ -5,7 +5,7 @@
 
 use embedded_io_async::{Read, ReadReady, Write};
 
-use crate::{Alarms, Controller, Error, Status};
+use crate::{Alarms, Controller, Error, Measurements, Status};
 
 /// Wire address of the holding register the manual lists as `addr`.
 ///
@@ -25,6 +25,10 @@ const PRESSURE: u16 = holding(40113);
 const TEMPERATURE: u16 = holding(40114);
 const OPENING: u16 = holding(40116);
 
+/// Registers from [`ALARM_STATUS`] to [`OPENING`], 40115 in between included
+/// although the manual doesn't list it.
+const MEASUREMENTS: usize = (OPENING - ALARM_STATUS + 1) as usize;
+
 impl<TX: Write, RX: Read + ReadReady> Controller<TX, RX> {
     /// Read the operation status.
     pub async fn read_status(&mut self) -> Result<Status, Error<TX::Error, RX::Error>> {
@@ -34,6 +38,22 @@ impl<TX: Write, RX: Read + ReadReady> Controller<TX, RX> {
     /// Read the active alarms, or `None` if there are none.
     pub async fn read_alarms(&mut self) -> Result<Option<Alarms>, Error<TX::Error, RX::Error>> {
         Ok(Alarms::from_bits(self.read_holding(ALARM_STATUS).await?))
+    }
+
+    /// Read the active alarms and every present measurement, in one request.
+    pub async fn read_measurements(&mut self) -> Result<Measurements, Error<TX::Error, RX::Error>> {
+        let mut words = [0; MEASUREMENTS];
+        self.read_holdings(ALARM_STATUS, &mut words).await?;
+        let [alarms, superheat, saturation, pressure, temperature, _, opening] = words;
+
+        Ok(Measurements {
+            alarms: Alarms::from_bits(alarms),
+            superheat: superheat.cast_signed(),
+            saturation_temperature: saturation.cast_signed(),
+            pressure: pressure.cast_signed(),
+            temperature: temperature.cast_signed(),
+            opening,
+        })
     }
 
     /// Read the present superheat, in 0.1 K (0.1 °F).
@@ -141,6 +161,31 @@ mod tests {
         assert_eq!(read(0x70, 0x0023, async |c| c.read_pressure().await), Ok(35));
         assert_eq!(read(0x71, 0x0064, async |c| c.read_temperature().await), Ok(100));
         assert_eq!(read(0x73, 0x03E8, async |c| c.read_opening().await), Ok(1000));
+    }
+
+    #[test]
+    fn reads_measurements_at_once() {
+        let request = with_crc(&[0x01, 0x03, 0x00, 0x6D, 0x00, 0x07]);
+        let reply = with_crc(&[
+            0x01, 0x03, 0x0E, 0x02, 0x00, 0x00, 0x32, 0xFE, 0xE8, 0x00, 0x0A, 0xFF, 0x1A, 0x00, 0x00, 0x01, 0x90,
+        ]);
+        let mut ctl = controller(&[], &reply);
+
+        let measurements = block_on(ctl.read_measurements());
+
+        assert_eq!(
+            measurements,
+            Ok(Measurements {
+                alarms: Alarms::from_bits(0x0200),
+                superheat: 50,
+                saturation_temperature: -280,
+                pressure: 10,
+                temperature: -230,
+                opening: 400,
+            })
+        );
+        let (tx, _) = ctl.release();
+        assert_eq!(tx.buf[..tx.len], request[..]);
     }
 
     #[test]
