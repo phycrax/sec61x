@@ -13,7 +13,7 @@ mod mock;
 mod registers;
 mod status;
 
-pub use controller::{Controller, MAX_READ, MAX_WRITE};
+pub use controller::Controller;
 pub use error::Error;
 pub use rmodbus::ErrorKind;
 pub use status::{Alarms, Measurements, Status};
