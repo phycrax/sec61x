@@ -35,3 +35,30 @@ impl<TX, RX> From<ReadExactError<RX>> for Error<TX, RX> {
         }
     }
 }
+
+impl<TX, RX> core::fmt::Display for Error<TX, RX> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::Read(_) => "serial read failed",
+            Self::Write(_) => "serial write failed",
+            Self::UnexpectedEof => "serial input ended before a full response",
+            Self::Overflow => "response does not fit the receive buffer",
+            Self::Modbus(_) => "modbus request failed",
+        })
+    }
+}
+
+impl<TX, RX> core::error::Error for Error<TX, RX>
+where
+    TX: core::error::Error + 'static,
+    RX: core::error::Error + 'static,
+{
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Read(e) => Some(e),
+            Self::Write(e) => Some(e),
+            Self::UnexpectedEof | Self::Overflow => None,
+            Self::Modbus(e) => Some(e),
+        }
+    }
+}
