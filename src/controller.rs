@@ -37,7 +37,8 @@ impl<TX: Write, RX: Read + ReadReady> Controller<TX, RX> {
     /// Send `request`, then read its response frame into `response`.
     ///
     /// Stale input is discarded before sending, so leftovers of an earlier
-    /// exchange can't end up in the response.
+    /// exchange can't end up in the response. There is no timeout: wrap the
+    /// call in one if the controller may not answer.
     ///
     /// `frame_len` is called with the bytes received so far and returns the
     /// total frame length, as far as it can tell from them. Reading continues
@@ -54,7 +55,10 @@ impl<TX: Write, RX: Read + ReadReady> Controller<TX, RX> {
     ) -> Result<&'r [u8], Error<TX::Error, RX::Error>> {
         let mut sink = [0u8; 16];
         while self.rx.read_ready().map_err(Error::Read)? {
-            self.rx.read(&mut sink).await.map_err(Error::Read)?;
+            // A reader at end-of-file stays "ready" but yields nothing.
+            if self.rx.read(&mut sink).await.map_err(Error::Read)? == 0 {
+                break;
+            }
         }
 
         self.tx.write_all(request).await.map_err(Error::Write)?;
@@ -156,7 +160,7 @@ fn frame_len(frame: &[u8]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mock::{block_on, controller};
+    use crate::mock::{Tx, block_on, controller};
 
     /// 3-byte header whose last byte is the payload length, then a 2-byte trailer.
     fn frame_len(frame: &[u8]) -> usize {
@@ -225,6 +229,16 @@ mod tests {
     #[test]
     fn reports_truncated_response() {
         let mut ctl = controller(&[], &REPLY[..6]);
+        let mut buf = [0u8; 32];
+
+        let err = block_on(ctl.transfer(&REQUEST, &mut buf, frame_len)).unwrap_err();
+
+        assert_eq!(err, Error::UnexpectedEof);
+    }
+
+    #[test]
+    fn reports_eof_instead_of_spinning() {
+        let mut ctl = Controller::new(Tx::default(), &[] as &[u8], 1);
         let mut buf = [0u8; 32];
 
         let err = block_on(ctl.transfer(&REQUEST, &mut buf, frame_len)).unwrap_err();
